@@ -88,6 +88,15 @@ WordPiece tokenization splits rare biomedical terms (e.g., `neurofibromatosis` �
 - **Token-level** (per-tag accuracy) — misleading because the dominant "O" class inflates scores
 - **Entity-level** (strict span match via `seqeval`) — a prediction is correct only if both boundaries AND entity type match exactly
 
+## Test it
+
+```bash
+pip install -e ".[dev]"
+python -m pytest tests/ -v
+```
+
+The test checks that each label stays on the first piece of its word after tokenization.
+
 ## Error Analysis
 
 | Category | % of Errors | Description |
