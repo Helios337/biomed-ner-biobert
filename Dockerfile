@@ -18,4 +18,4 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
     pip install --no-cache-dir -e "."
 
 # Default: run inference (mount a saved model at /app/models)
-CMD ["python", "-c", "from src.inference import BioNERPipeline; p = BioNERPipeline(); print(p.predict('Patient with colorectal cancer and diabetes'))"]
+CMD ["python", "scripts/predict.py", "Patient with colorectal cancer and type 2 diabetes"]
