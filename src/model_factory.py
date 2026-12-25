@@ -5,6 +5,8 @@ import logging
 import torch
 from transformers import AutoConfig, BertForTokenClassification
 
+from .hub import BIOBERT_CHECKPOINT, weight_loading_kwargs
+
 logger = logging.getLogger(__name__)
 
 
@@ -19,7 +21,7 @@ class BioNERModelFactory:
         factory.print_architecture(model)
     """
 
-    def __init__(self, model_checkpoint: str = "dmis-lab/biobert-base-cased-v1.1"):
+    def __init__(self, model_checkpoint: str = BIOBERT_CHECKPOINT):
         self.model_checkpoint = model_checkpoint
 
         # NCBI Disease label space
@@ -50,7 +52,7 @@ class BioNERModelFactory:
             config.model_type = "bert"
 
         model = BertForTokenClassification.from_pretrained(
-            self.model_checkpoint, config=config
+            self.model_checkpoint, config=config, **weight_loading_kwargs(self.model_checkpoint)
         )
         model.to(self.device)
         logger.info("Model successfully loaded and moved to device.")

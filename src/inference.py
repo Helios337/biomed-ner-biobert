@@ -7,6 +7,8 @@ from typing import Any, Optional
 import torch
 from transformers import BertConfig, BertForTokenClassification, BertTokenizerFast
 
+from .hub import BIOBERT_CHECKPOINT, weight_loading_kwargs
+
 logger = logging.getLogger(__name__)
 
 
@@ -24,7 +26,7 @@ class BioNERPipeline:
         print(result)
     """
 
-    def __init__(self, model_path: str = "dmis-lab/biobert-base-cased-v1.1"):
+    def __init__(self, model_path: str = BIOBERT_CHECKPOINT):
         logger.info("Loading NER Pipeline from: %s", model_path)
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -35,7 +37,9 @@ class BioNERPipeline:
             id2label={0: "O", 1: "B-Disease", 2: "I-Disease"},
             label2id={"O": 0, "B-Disease": 1, "I-Disease": 2},
         )
-        self.model = BertForTokenClassification.from_pretrained(model_path, config=config)
+        self.model = BertForTokenClassification.from_pretrained(
+            model_path, config=config, **weight_loading_kwargs(model_path)
+        )
         self.model.to(self.device)
         self.model.eval()
 
