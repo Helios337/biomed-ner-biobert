@@ -1,14 +1,15 @@
-import os
-import torch
-import random
 import logging
+import os
+import random
+
 import numpy as np
+import torch
+from seqeval.metrics import f1_score, precision_score, recall_score
 from tqdm import tqdm
-from typing import Dict, Any, List
 from transformers import get_linear_schedule_with_warmup
-from seqeval.metrics import f1_score, precision_score, recall_score, classification_report
 
 logger = logging.getLogger(__name__)
+
 
 def set_reproducibility(seed: int = 42):
     """Locks all sources of randomness for strict reproducibility."""
@@ -22,15 +23,17 @@ def set_reproducibility(seed: int = 42):
         torch.backends.cudnn.benchmark = False
     logger.info(f"Random seed set to {seed} across all environments.")
 
+
 class BioNERTrainer:
     """
     Research-grade training loop for Named Entity Recognition.
     """
+
     def __init__(
         self,
         model: torch.nn.Module,
-        dataloaders: Dict[str, torch.utils.data.DataLoader],
-        id2label: Dict[int, str],
+        dataloaders: dict[str, torch.utils.data.DataLoader],
+        id2label: dict[int, str],
         device: torch.device,
         epochs: int = 5,
         learning_rate: float = 3e-5,
@@ -38,14 +41,14 @@ class BioNERTrainer:
         warmup_ratio: float = 0.1,
         max_grad_norm: float = 1.0,
         patience: int = 2,
-        output_dir: str = "./models/best_biobert"
+        output_dir: str = "./models/best_biobert",
     ):
         self.model = model
         self.train_loader = dataloaders["train"]
         self.val_loader = dataloaders["validation"]
         self.id2label = id2label
         self.device = device
-        
+
         self.epochs = epochs
         self.max_grad_norm = max_grad_norm
         self.patience = patience
@@ -59,10 +62,18 @@ class BioNERTrainer:
         # Exclude bias and LayerNorm weights from weight decay (Standard Transformer practice)
         no_decay = ['bias', 'LayerNorm.weight']
         optimizer_grouped_parameters = [
-            {'params': [p for n, p in model.named_parameters() if not any(nd in n for nd in no_decay)], 
-             'weight_decay': weight_decay},
-            {'params': [p for n, p in model.named_parameters() if any(nd in n for nd in no_decay)], 
-             'weight_decay': 0.0}
+            {
+                'params': [
+                    p for n, p in model.named_parameters() if not any(nd in n for nd in no_decay)
+                ],
+                'weight_decay': weight_decay,
+            },
+            {
+                'params': [
+                    p for n, p in model.named_parameters() if any(nd in n for nd in no_decay)
+                ],
+                'weight_decay': 0.0,
+            },
         ]
         self.optimizer = torch.optim.AdamW(optimizer_grouped_parameters, lr=learning_rate)
 
@@ -91,13 +102,13 @@ class BioNERTrainer:
                 if labels[i, j] != self.ignore_index:
                     true_label_seq.append(self.id2label[labels[i, j]])
                     true_pred_seq.append(self.id2label[preds[i, j]])
-            
+
             true_labels.append(true_label_seq)
             true_predictions.append(true_pred_seq)
 
         return true_predictions, true_labels
 
-    def _evaluate(self) -> Dict[str, float]:
+    def _evaluate(self) -> dict[str, float]:
         """Runs validation and computes exact span-level metrics via Seqeval."""
         self.model.eval()
         total_loss = 0.0
@@ -122,7 +133,7 @@ class BioNERTrainer:
             "val_loss": total_loss / len(self.val_loader),
             "precision": precision_score(all_labels, all_preds),
             "recall": recall_score(all_labels, all_preds),
-            "f1": f1_score(all_labels, all_preds)
+            "f1": f1_score(all_labels, all_preds),
         }
         return metrics
 
@@ -135,13 +146,13 @@ class BioNERTrainer:
         for epoch in range(1, self.epochs + 1):
             self.model.train()
             total_train_loss = 0.0
-            
+
             logger.info(f"\nEpoch {epoch}/{self.epochs}")
             progress_bar = tqdm(self.train_loader, desc="Training")
 
             for batch in progress_bar:
                 self.optimizer.zero_grad()
-                
+
                 input_ids = batch["input_ids"].to(self.device)
                 attention_mask = batch["attention_mask"].to(self.device)
                 labels = batch["labels"].to(self.device)
@@ -160,26 +171,36 @@ class BioNERTrainer:
                 # Optimization step
                 self.optimizer.step()
                 self.scheduler.step()
-                
+
                 progress_bar.set_postfix({"loss": f"{loss.item():.4f}"})
 
             avg_train_loss = total_train_loss / len(self.train_loader)
-            
+
             # Validation phase
             val_metrics = self._evaluate()
-            
-            logger.info(f"Train Loss: {avg_train_loss:.4f} | Val Loss: {val_metrics['val_loss']:.4f}")
-            logger.info(f"Validation (Entity-Level) -> Precision: {val_metrics['precision']:.4f} | Recall: {val_metrics['recall']:.4f} | F1: {val_metrics['f1']:.4f}")
+
+            logger.info(
+                f"Train Loss: {avg_train_loss:.4f} | Val Loss: {val_metrics['val_loss']:.4f}"
+            )
+            logger.info(
+                f"Validation (Entity-Level) -> Precision: {val_metrics['precision']:.4f} | "
+                f"Recall: {val_metrics['recall']:.4f} | F1: {val_metrics['f1']:.4f}"
+            )
 
             # Early Stopping & Checkpointing logic based purely on Strict F1
             if val_metrics["f1"] > best_f1:
                 best_f1 = val_metrics["f1"]
                 epochs_without_improvement = 0
-                logger.info(f"New best F1 ({best_f1:.4f}). Saving checkpoint to {self.output_dir}...")
+                logger.info(
+                    f"New best F1 ({best_f1:.4f}). Saving checkpoint to {self.output_dir}..."
+                )
                 self.model.save_pretrained(self.output_dir)
             else:
                 epochs_without_improvement += 1
-                logger.warning(f"No improvement. Early stopping patience: {epochs_without_improvement}/{self.patience}")
+                logger.warning(
+                    "No improvement. Early stopping patience: "
+                    f"{epochs_without_improvement}/{self.patience}"
+                )
 
             if epochs_without_improvement >= self.patience:
                 logger.error(f"Early stopping triggered at epoch {epoch}. Training halted.")
@@ -187,13 +208,14 @@ class BioNERTrainer:
 
         logger.info(f"Training Complete. Best Validation F1: {best_f1:.4f}")
 
+
 # --- Execution Example ---
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format='%(message)s')
-    
+
     # 1. Guarantee Reproducibility
     set_reproducibility(seed=42)
-    
+
     # Assumptions: model, dataloaders, and id2label are properly instantiated from previous modules
     # device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     # trainer = BioNERTrainer(model, dataloaders, id2label, device)

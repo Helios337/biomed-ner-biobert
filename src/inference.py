@@ -1,10 +1,11 @@
 """Production-ready inference pipeline for Biomedical Named Entity Recognition."""
 
-import torch
 import json
 import logging
-from typing import List, Dict, Any, Optional
-from transformers import BertTokenizerFast, BertForTokenClassification, BertConfig
+from typing import Any, Optional
+
+import torch
+from transformers import BertConfig, BertForTokenClassification, BertTokenizerFast
 
 logger = logging.getLogger(__name__)
 
@@ -28,9 +29,12 @@ class BioNERPipeline:
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         self.tokenizer = BertTokenizerFast.from_pretrained(model_path)
-        config = BertConfig.from_pretrained(model_path, num_labels=3,
-                                                         id2label={0: "O", 1: "B-Disease", 2: "I-Disease"},
-                                                         label2id={"O": 0, "B-Disease": 1, "I-Disease": 2})
+        config = BertConfig.from_pretrained(
+            model_path,
+            num_labels=3,
+            id2label={0: "O", 1: "B-Disease", 2: "I-Disease"},
+            label2id={"O": 0, "B-Disease": 1, "I-Disease": 2},
+        )
         self.model = BertForTokenClassification.from_pretrained(model_path, config=config)
         self.model.to(self.device)
         self.model.eval()
@@ -53,7 +57,7 @@ class BioNERPipeline:
 
         return json.dumps(self._predict_structured(text), indent=4)
 
-    def predict_structured(self, text: str) -> Dict[str, Any]:
+    def predict_structured(self, text: str) -> dict[str, Any]:
         """
         Predict disease entities and return a Python dict instead of JSON.
 
@@ -65,7 +69,7 @@ class BioNERPipeline:
         """
         return self._predict_structured(text)
 
-    def _predict_structured(self, text: str) -> Dict[str, Any]:
+    def _predict_structured(self, text: str) -> dict[str, Any]:
         """Internal method: predict and return structured dict."""
         # 1. Tokenize with offset mapping (NOT return_word_ids — that's not a valid arg)
         tokenized = self.tokenizer(
@@ -86,8 +90,8 @@ class BioNERPipeline:
             predictions = torch.argmax(logits, dim=-1)[0].cpu().numpy()
 
         # 2. Align subwords to words using offset mapping
-        word_to_label: Dict[int, str] = {}
-        word_to_offsets: Dict[int, List[int]] = {}
+        word_to_label: dict[int, str] = {}
+        word_to_offsets: dict[int, list[int]] = {}
 
         # Re-tokenize to get word_ids (since we popped offset_mapping)
         word_ref = self.tokenizer(text, return_offsets_mapping=True, truncation=True)
@@ -115,12 +119,12 @@ class BioNERPipeline:
     def _extract_entities(
         self,
         text: str,
-        word_to_label: Dict[int, str],
-        word_to_offsets: Dict[int, List[int]],
-    ) -> List[Dict[str, Any]]:
+        word_to_label: dict[int, str],
+        word_to_offsets: dict[int, list[int]],
+    ) -> list[dict[str, Any]]:
         """Parse word-level BIO tags and offsets into exact string matches."""
-        entities: List[Dict[str, Any]] = []
-        current_entity: Optional[Dict[str, Any]] = None
+        entities: list[dict[str, Any]] = []
+        current_entity: Optional[dict[str, Any]] = None
 
         for word_idx in sorted(word_to_label.keys()):
             tag = word_to_label[word_idx]
@@ -136,9 +140,13 @@ class BioNERPipeline:
                     "end_char": end_char,
                     "text": text[start_char:end_char],
                 }
-            elif tag.startswith("I-") and current_entity and current_entity["entity_type"] == tag.split("-")[1]:
+            elif (
+                tag.startswith("I-")
+                and current_entity
+                and current_entity["entity_type"] == tag.split("-")[1]
+            ):
                 current_entity["end_char"] = end_char
-                current_entity["text"] = text[current_entity["start_char"]:end_char]
+                current_entity["text"] = text[current_entity["start_char"] : end_char]
             else:
                 if current_entity:
                     entities.append(current_entity)

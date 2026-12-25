@@ -1,18 +1,17 @@
 import logging
-from datasets import load_dataset, DatasetDict
-from typing import Dict, List, Tuple
+
+from datasets import DatasetDict, load_dataset
 
 # Configure logging for reproducibility and debugging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s'
-)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
+
 
 class NCBIDiseaseDataLoader:
     """
     Handles loading, parsing, and validating the NCBI Disease dataset.
     """
+
     def __init__(self):
         self.dataset_name = "ncbi_disease"
         # The NCBI dataset maps integers to BIO tags
@@ -24,7 +23,8 @@ class NCBIDiseaseDataLoader:
         """Loads the dataset and ensures splits are present."""
         logger.info(f"Downloading/Loading dataset: {self.dataset_name}")
 
-        # Use a specific revision to load the dataset, as the latest version might have issues with loading scripts
+        # Use a specific revision to load the dataset, as the latest version
+        # might have issues with loading scripts
         self.dataset = load_dataset(self.dataset_name, revision='refs/convert/parquet')
 
         # Verify expected splits
@@ -52,7 +52,9 @@ class NCBIDiseaseDataLoader:
 
             # Constraint 1: Length match
             if len(tokens) != len(tags):
-                logger.error(f"Length mismatch at index {idx}: {len(tokens)} tokens vs {len(tags)} tags.")
+                logger.error(
+                    f"Length mismatch at index {idx}: {len(tokens)} tokens vs {len(tags)} tags."
+                )
                 return False
 
             # Constraint 2: BIO transitions
@@ -62,7 +64,7 @@ class NCBIDiseaseDataLoader:
                     if i == 0:
                         logger.error(f"Corruption at index {idx}: Sentence starts with I-Disease.")
                         return False
-                    prev_tag = self.id2label[tags[i-1]]
+                    prev_tag = self.id2label[tags[i - 1]]
                     if prev_tag == "O":
                         logger.error(f"Corruption at index {idx}: I-Disease follows O.")
                         return False

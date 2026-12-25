@@ -1,7 +1,8 @@
 """Factory for BioBERT model instantiation and configuration."""
 
-import torch
 import logging
+
+import torch
 from transformers import AutoConfig, BertForTokenClassification
 
 logger = logging.getLogger(__name__)
