@@ -5,18 +5,20 @@ from transformers import BertTokenizerFast
 
 logger = logging.getLogger(__name__)
 
-
 class BioTokenizer:
     """
     Handles BioBERT WordPiece tokenization and robust BIO label alignment.
     """
-
     def __init__(self, model_checkpoint: str = "dmis-lab/biobert-base-cased-v1.1"):
         self.model_checkpoint = model_checkpoint
         logger.info(f"Loading tokenizer: {self.model_checkpoint}")
 
         # BertTokenizerFast gives us word_ids() access for label alignment
-        self.tokenizer: BertTokenizerFast = BertTokenizerFast.from_pretrained(self.model_checkpoint)
+        self.tokenizer: BertTokenizerFast = BertTokenizerFast.from_pretrained(
+            self.model_checkpoint
+        )
+        # BioBERT does not say how long a text may be, and BERT fails on more than this.
+        self.tokenizer.model_max_length = 512
         self.ignore_index = -100
 
     def tokenize_and_align_labels(self, examples: dict[str, list[Any]]) -> dict[str, list[Any]]:
@@ -29,7 +31,7 @@ class BioTokenizer:
             examples["tokens"],
             truncation=True,
             is_split_into_words=True,
-            padding=False,  # Padding is usually handled dynamically during collation
+            padding=False # Padding is usually handled dynamically during collation
         )
 
         labels = []
@@ -103,11 +105,8 @@ class BioTokenizer:
         print("-" * 65)
         for token, label_id in zip(aligned_tokens, aligned_label_ids):
             if label_id == self.ignore_index:
-                explanation = (
-                    "Ignored (-100)"
-                    if token.startswith("##") or token in ['[CLS]', '[SEP]']
-                    else "Ignored (subword)"
-                )
+                is_marked = token.startswith("##") or token in ['[CLS]', '[SEP]']
+                explanation = "Ignored (-100)" if is_marked else "Ignored (subword)"
             else:
                 # Find the original label string for context
                 label_str = list(label2id.keys())[list(label2id.values()).index(label_id)]
@@ -115,7 +114,6 @@ class BioTokenizer:
 
             print(f"{token:<20} | {str(label_id):<18} | {explanation}")
         print("-" * 65)
-
 
 # --- Execution Example ---
 if __name__ == "__main__":

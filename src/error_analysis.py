@@ -1,14 +1,14 @@
 import logging
 from collections import defaultdict
 
-logger = logging.getLogger(__name__)
+from seqeval.metrics.sequence_labeling import get_entities
 
+logger = logging.getLogger(__name__)
 
 class NERErrorAnalyzer:
     """
     Diagnostic tool for extracting and categorizing NER failure modes.
     """
-
     def __init__(
         self,
         train_entities: list[str] = None,
@@ -30,35 +30,19 @@ class NERErrorAnalyzer:
             "Spurious Entities (FP)": 0,
             "Missed Entities (FN)": 0,
             "Long Sentence Errors": 0,
-            "Label Confusion": 0,
+            "Label Confusion": 0
         }
         self.detailed_errors = []
 
     def _extract_spans(self, tags: list[str]) -> set[tuple[int, int, str]]:
-        """Converts BIO tags to a set of (start_idx, end_idx, type) tuples."""
-        spans = set()
-        start = -1
-        current_type = None
-
-        for i, tag in enumerate(tags):
-            if tag.startswith("B-"):
-                if start != -1:
-                    spans.add((start, i - 1, current_type))
-                start = i
-                current_type = tag.split("-")[1]
-            elif tag == "O" or (tag.startswith("I-") and current_type != tag.split("-")[-1]):
-                if start != -1:
-                    spans.add((start, i - 1, current_type))
-                    start = -1
-                    current_type = None
-
-        if start != -1:
-            spans.add((start, len(tags) - 1, current_type))
-
-        return spans
+        """Converts BIO tags to a set of (start_idx, end_idx, type) tuples, as the F1 score does."""
+        return {(start, end, kind) for kind, start, end in get_entities(tags)}
 
     def analyze_predictions(
-        self, sentences: list[list[str]], true_tags: list[list[str]], pred_tags: list[list[str]]
+        self,
+        sentences: list[list[str]],
+        true_tags: list[list[str]],
+        pred_tags: list[list[str]],
     ):
         """Categorizes errors for a full evaluation set."""
         logger.info("Starting structured error analysis...")
@@ -73,7 +57,7 @@ class NERErrorAnalyzer:
             # Analyze False Negatives and Boundary Errors
             for t_span in true_spans:
                 t_start, t_end, t_type = t_span
-                t_text = " ".join(tokens[t_start : t_end + 1])
+                t_text = " ".join(tokens[t_start:t_end + 1])
 
                 # Check for overlap
                 overlapping_preds = [p for p in pred_spans if not (p[1] < t_start or p[0] > t_end)]
@@ -92,7 +76,7 @@ class NERErrorAnalyzer:
                 else:
                     for p_span in overlapping_preds:
                         p_start, p_end, p_type = p_span
-                        p_text = " ".join(tokens[p_start : p_end + 1])
+                        p_text = " ".join(tokens[p_start:p_end + 1])
 
                         if t_start != p_start or t_end != p_end:
                             self.error_counts["Boundary Errors"] += 1
@@ -115,7 +99,7 @@ class NERErrorAnalyzer:
                 overlapping_trues = [t for t in true_spans if not (t[1] < p_start or t[0] > p_end)]
 
                 if not overlapping_trues:
-                    p_text = " ".join(tokens[p_start : p_end + 1])
+                    p_text = " ".join(tokens[p_start:p_end + 1])
                     self.error_counts["Spurious Entities (FP)"] += 1
                     self._log_error("Spurious (FP)", "N/A", p_text, sentence_text, is_long_sentence)
 
@@ -126,9 +110,12 @@ class NERErrorAnalyzer:
         if is_long:
             self.error_counts["Long Sentence Errors"] += 1
 
-        self.detailed_errors.append(
-            {"Type": error_type, "True": true_ent, "Pred": pred_ent, "Sentence": sentence}
-        )
+        self.detailed_errors.append({
+            "Type": error_type,
+            "True": true_ent,
+            "Pred": pred_ent,
+            "Sentence": sentence
+        })
 
     def print_report(self):
         """Displays the categorized error frequencies."""
@@ -146,7 +133,6 @@ class NERErrorAnalyzer:
             print(f"Sentence: {sample['Sentence']}")
             print(f"True Entity: '{sample['True']}'")
             print(f"Predicted:   '{sample['Pred']}'")
-
 
 # --- Execution Example ---
 if __name__ == "__main__":

@@ -8,23 +8,19 @@ from sklearn.metrics import classification_report
 
 logger = logging.getLogger(__name__)
 
-
 class BaselineNER:
     """
     TF-IDF + Logistic Regression baseline for biomedical NER.
     Uses an n-gram context window to simulate local sequence awareness.
     """
-
     def __init__(self, context_window: int = 1):
         self.context_window = context_window
         # Use character n-grams to handle OOV medical terms partially
         self.vectorizer = TfidfVectorizer(analyzer='word', ngram_range=(1, 3), max_features=50000)
         self.classifier = LogisticRegression(
-            multi_class='multinomial',
             solver='lbfgs',
             max_iter=1000,
-            class_weight='balanced',  # Crucial: 'O' class dominates heavily
-            n_jobs=-1,
+            class_weight='balanced' # Crucial: 'O' class dominates heavily
         )
         self.id2label = {0: "O", 1: "B-Disease", 2: "I-Disease"}
 
@@ -59,46 +55,37 @@ class BaselineNER:
     def train(self, train_sentences: list[list[str]], train_labels: list[list[int]]):
         """Trains the TF-IDF vectorizer and Logistic Regression classifier."""
         logger.info("Preparing training data features...")
-        x_text, y_train, _ = self._prepare_token_features(train_sentences, train_labels)
+        token_features, y_train, _ = self._prepare_token_features(train_sentences, train_labels)
 
         logger.info("Fitting TF-IDF Vectorizer...")
-        x_train = self.vectorizer.fit_transform(x_text)
+        train_matrix = self.vectorizer.fit_transform(token_features)
 
         logger.info("Training Logistic Regression...")
-        self.classifier.fit(x_train, y_train)
+        self.classifier.fit(train_matrix, y_train)
         logger.info("Baseline training complete.")
+
+    def predict(self, sentences: list[list[str]]) -> list[list[str]]:
+        """Returns the BIO tag of every token."""
+        token_features, _, sentence_lengths = self._prepare_token_features(sentences)
+        tags = iter(self.classifier.predict(self.vectorizer.transform(token_features)).tolist())
+        return [[next(tags) for _ in range(length)] for length in sentence_lengths]
 
     def evaluate(self, test_sentences: list[list[str]], test_labels: list[list[int]]):
         """Evaluates using both token-level and strict entity-level metrics."""
-        logger.info("Preparing test data features...")
-        x_text, y_test_flat, sentence_lengths = self._prepare_token_features(
-            test_sentences, test_labels
-        )
-
-        logger.info("Predicting...")
-        x_test = self.vectorizer.transform(x_text)
-        y_pred_flat = self.classifier.predict(x_test)
+        y_test_seqs = [[self.id2label[label] for label in labels] for labels in test_labels]
+        y_pred_seqs = self.predict(test_sentences)
 
         # 1. Token-Level Evaluation (Scikit-Learn)
+        y_test_flat = [tag for tags in y_test_seqs for tag in tags]
+        y_pred_flat = [tag for tags in y_pred_seqs for tag in tags]
         logger.info("\n=== Baseline: Token-Level Classification Report ===")
         print(classification_report(y_test_flat, y_pred_flat, labels=["B-Disease", "I-Disease"]))
 
-        # 2. Reconstruct sequences for Entity-Level Evaluation
-        y_test_seqs = []
-        y_pred_seqs = []
-        pointer = 0
-
-        for length in sentence_lengths:
-            y_test_seqs.append(y_test_flat[pointer : pointer + length])
-            y_pred_seqs.append(list(y_pred_flat[pointer : pointer + length]))
-            pointer += length
-
-        # 3. Entity-Level Evaluation (Seqeval)
+        # 2. Entity-Level Evaluation (Seqeval)
         logger.info("\n=== Baseline: Entity-Level Classification Report (Seqeval) ===")
         print(seqeval_report(y_test_seqs, y_pred_seqs))
 
         return seqeval_f1(y_test_seqs, y_pred_seqs)
-
 
 # --- Execution Example ---
 if __name__ == "__main__":

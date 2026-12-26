@@ -38,13 +38,3 @@ jobs:
       - name: Run tests
         run: |
           python -m pytest tests/ -v --tb=short
-
-      - name: Test inference pipeline
-        run: |
-          python -c "
-          from src.inference import BioNERPipeline
-          p = BioNERPipeline()
-          result = p.predict('Patient with colorectal cancer')
-          assert 'entities' in result
-          print('Inference test passed')
-          "

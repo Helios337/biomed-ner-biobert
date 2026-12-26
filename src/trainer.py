@@ -140,7 +140,7 @@ class BioNERTrainer:
     def train(self):
         """Executes the training loop with Early Stopping."""
         logger.info("=== Starting Research-Grade Training ===")
-        best_f1 = 0.0
+        best_f1 = -1.0  # So the first epoch is always saved, even with a score of 0
         epochs_without_improvement = 0
 
         for epoch in range(1, self.epochs + 1):

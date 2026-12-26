@@ -1,35 +1,27 @@
-import os
-import sys
+"""Save the training, validation and test data as JSON files, to read them or work offline.
 
-from datasets import load_dataset
+Training does not need this step. It downloads the same data by itself.
+"""
+
+import argparse
+from pathlib import Path
+
+from src import NCBIDiseaseDataLoader
 
 
-def main():
-    # 1. Define Paths
-    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    raw_data_dir = os.path.join(base_dir, "data", "raw", "bc5cdr")
+def main(output_dir):
+    output = Path(output_dir)
+    output.mkdir(parents=True, exist_ok=True)
 
-    print(f"Target Directory: {raw_data_dir}")
-    os.makedirs(raw_data_dir, exist_ok=True)
+    loader = NCBIDiseaseDataLoader()
+    for name, rows in loader.load_data().items():
+        path = output / f"{name}.json"
+        rows.to_json(path)
+        print(f"{path}: {len(rows)} sentences")
+    print("Tags:", ", ".join(f"{number} = {tag}" for number, tag in loader.id2label.items()))
 
-    # 2. Download from Hugging Face
-    try:
-        print("Searching for 'tner/bc5cdr' on Hugging Face...")
-        # we use 'tner/bc5cdr' because it's already in BIO format
-        dataset = load_dataset("tner/bc5cdr")
-
-        for split in dataset.keys():
-            file_path = os.path.join(raw_data_dir, f"{split}.json")
-            dataset[split].to_json(file_path)
-            print(f"Created: {file_path}")
-
-    except Exception as e:
-        print(f"Error during download: {e}")
-        sys.exit(1)
-
-    # 3. Final Verification
-    files = os.listdir(raw_data_dir)
-    print(f"\nSuccess! Files in raw/bc5cdr: {files}")
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Save the NCBI Disease data as JSON files")
+    parser.add_argument("--output", default="data/raw/ncbi_disease", help="Folder for the files")
+    main(parser.parse_args().output)

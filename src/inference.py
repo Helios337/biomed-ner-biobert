@@ -2,14 +2,23 @@
 
 import json
 import logging
-from typing import Any, Optional
+import os
+from collections import defaultdict
+from typing import Any, Optional, Union
 
 import torch
-from transformers import BertConfig, BertForTokenClassification, BertTokenizerFast
+from transformers import BertForTokenClassification, BertTokenizerFast
 
-from .hub import BIOBERT_CHECKPOINT, weight_loading_kwargs
+from src.model_factory import best_device, weights_revision
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_MODEL = "./models/best_biobert"
+HOW_TO_TRAIN = "Train a model first: python scripts/train.py"
+# BERT reads at most 512 tokens at once. A longer text is read in windows that overlap.
+WINDOW_TOKENS = 512
+OVERLAP_TOKENS = 128
+BATCH_SIZE = 16
 
 
 class BioNERPipeline:
@@ -26,24 +35,22 @@ class BioNERPipeline:
         print(result)
     """
 
-    def __init__(self, model_path: str = BIOBERT_CHECKPOINT):
+    def __init__(self, model_path: str = DEFAULT_MODEL):
         logger.info("Loading NER Pipeline from: %s", model_path)
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
+        if model_path == DEFAULT_MODEL and not os.path.isdir(model_path):
+            raise FileNotFoundError(f"There is no model in {model_path} yet. {HOW_TO_TRAIN}")
+        self.device = best_device()
         self.tokenizer = BertTokenizerFast.from_pretrained(model_path)
-        config = BertConfig.from_pretrained(
-            model_path,
-            num_labels=3,
-            id2label={0: "O", 1: "B-Disease", 2: "I-Disease"},
-            label2id={"O": 0, "B-Disease": 1, "I-Disease": 2},
+        if self.tokenizer.convert_tokens_to_ids("the") == self.tokenizer.unk_token_id:
+            raise ValueError(f"The model in {model_path} has no vocabulary. {HOW_TO_TRAIN}")
+        self.model, loading = BertForTokenClassification.from_pretrained(
+            model_path, revision=weights_revision(model_path), output_loading_info=True
         )
-        self.model = BertForTokenClassification.from_pretrained(
-            model_path, config=config, **weight_loading_kwargs(model_path)
-        )
+        if loading["missing_keys"]:
+            raise ValueError(f"{model_path} was never trained to find diseases. {HOW_TO_TRAIN}")
         self.model.to(self.device)
         self.model.eval()
-
-        self.id2label = self.model.config.id2label or {0: "O", 1: "B-Disease", 2: "I-Disease"}
+        self.id2label = self.model.config.id2label
 
     def predict(self, text: str) -> str:
         """
@@ -73,52 +80,65 @@ class BioNERPipeline:
         """
         return self._predict_structured(text)
 
+    def tag_words(self, sentences: list[list[str]]) -> list[list[str]]:
+        """Return the BIO tag of every word, for sentences that are already split into words."""
+        tags = []
+        for start in range(0, len(sentences), BATCH_SIZE):
+            batch = sentences[start:start + BATCH_SIZE]
+            for words, labels in zip(batch, self._label_words(batch)):
+                tags.append([labels[i][0] if i in labels else "O" for i in range(len(words))])
+        return tags
+
     def _predict_structured(self, text: str) -> dict[str, Any]:
         """Internal method: predict and return structured dict."""
-        # 1. Tokenize with offset mapping (NOT return_word_ids — that's not a valid arg)
-        tokenized = self.tokenizer(
-            text,
-            return_tensors="pt",
-            return_offsets_mapping=True,
-            truncation=True,
-        )
-
-        # Extract metadata before moving to device
-        offset_mapping = tokenized.pop("offset_mapping")[0].numpy()
-        inputs = {k: v.to(self.device) for k, v in tokenized.items()}
-
-        # Get word_ids from the tokenizer output
-        with torch.no_grad():
-            outputs = self.model(**inputs)
-            logits = outputs.logits
-            predictions = torch.argmax(logits, dim=-1)[0].cpu().numpy()
-
-        # 2. Align subwords to words using offset mapping
-        word_to_label: dict[int, str] = {}
-        word_to_offsets: dict[int, list[int]] = {}
-
-        # Re-tokenize to get word_ids (since we popped offset_mapping)
-        word_ref = self.tokenizer(text, return_offsets_mapping=True, truncation=True)
-        word_ids = word_ref.word_ids()
-
-        for idx, word_idx in enumerate(word_ids):
-            if word_idx is None:
-                continue  # Skip special tokens
-
-            start_char, end_char = offset_mapping[idx]
-            if start_char == end_char:
-                continue
-
-            if word_idx not in word_to_label:
-                word_to_label[word_idx] = self.id2label[predictions[idx]]
-                word_to_offsets[word_idx] = [int(start_char), int(end_char)]
-            else:
-                word_to_offsets[word_idx][1] = int(end_char)
-
-        # 3. Stitch BIO tags into contiguous entities
+        words = self._label_words([text])[0]
+        word_to_label = {i: label for i, (label, _, _) in words.items()}
+        word_to_offsets = {i: [start, end] for i, (_, start, end) in words.items()}
         entities = self._extract_entities(text, word_to_label, word_to_offsets)
-
         return {"text": text, "entities": entities}
+
+    def _label_words(
+        self, texts: Union[list[str], list[list[str]]]
+    ) -> list[dict[int, tuple[str, int, int]]]:
+        """For every text: word number -> (tag, first character, last character)."""
+        windows = self.tokenizer(
+            texts,
+            is_split_into_words=not isinstance(texts[0], str),
+            truncation=True,
+            max_length=WINDOW_TOKENS,
+            stride=OVERLAP_TOKENS,
+            return_overflowing_tokens=True,
+            return_offsets_mapping=True,
+            padding=True,
+            return_tensors="pt",
+        )
+        text_of_window = windows.pop("overflow_to_sample_mapping").tolist()
+        offsets = windows.pop("offset_mapping").tolist()
+
+        predictions: list[list[int]] = []
+        with torch.no_grad():
+            for i in range(0, len(offsets), BATCH_SIZE):
+                batch = {k: v[i:i + BATCH_SIZE].to(self.device) for k, v in windows.items()}
+                predictions.extend(self.model(**batch).logits.argmax(dim=-1).tolist())
+
+        # A word that is in two windows counts where it has more text around it.
+        context: list[dict[int, int]] = [{} for _ in texts]
+        words: list[dict[int, tuple[str, int, int]]] = [{} for _ in texts]
+        for window, text in enumerate(text_of_window):
+            positions = defaultdict(list)
+            for position, word in enumerate(windows.word_ids(window)):
+                if word is not None:  # Special tokens and padding have no word
+                    positions[word].append(position)
+            last = max((p[-1] for p in positions.values()), default=0)
+            for word, (first, *rest) in positions.items():
+                end = rest[-1] if rest else first
+                around = min(first, last - end)
+                if around > context[text].get(word, -1):
+                    context[text][word] = around
+                    # The label belongs to the first piece of the word, as in training.
+                    label = self.id2label[predictions[window][first]]
+                    words[text][word] = (label, offsets[window][first][0], offsets[window][end][1])
+        return words
 
     def _extract_entities(
         self,
@@ -150,7 +170,7 @@ class BioNERPipeline:
                 and current_entity["entity_type"] == tag.split("-")[1]
             ):
                 current_entity["end_char"] = end_char
-                current_entity["text"] = text[current_entity["start_char"] : end_char]
+                current_entity["text"] = text[current_entity["start_char"]:end_char]
             else:
                 if current_entity:
                     entities.append(current_entity)
@@ -160,19 +180,3 @@ class BioNERPipeline:
             entities.append(current_entity)
 
         return entities
-
-
-# --- Execution Example ---
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
-
-    pipeline = BioNERPipeline()
-
-    sample_abstract = (
-        "We investigated the role of the APC gene in familial adenomatous polyposis. "
-        "Patients often present with severe colorectal cancer and benign desmoid tumors. "
-        "Treatment with non-steroidal anti-inflammatory drugs showed reduction in polyp burden."
-    )
-
-    logger.info("Running inference on sample abstract...\n")
-    print(pipeline.predict(sample_abstract))

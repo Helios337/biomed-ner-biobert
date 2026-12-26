@@ -3,11 +3,28 @@
 import logging
 
 import torch
-from transformers import AutoConfig, BertForTokenClassification
-
-from .hub import BIOBERT_CHECKPOINT, weight_loading_kwargs
+from transformers import BertConfig, BertForTokenClassification
 
 logger = logging.getLogger(__name__)
+
+# BioBERT's main branch only has weights in a pre-2020 file format that current PyTorch refuses
+# to load. This commit, made by Hugging Face's conversion bot, holds the same weights as
+# safetensors.
+WEIGHTS_REVISION = {
+    "dmis-lab/biobert-base-cased-v1.1": "b82f557995009efa34042d3b1f1b2b850a93241d",
+}
+
+
+def weights_revision(model_checkpoint: str) -> str:
+    """The Hugging Face revision to load weights from. Local folders ignore it."""
+    return WEIGHTS_REVISION.get(model_checkpoint, "main")
+
+
+def best_device() -> torch.device:
+    """An Nvidia card if there is one, then the graphics part of a Mac, then the processor."""
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
 
 
 class BioNERModelFactory:
@@ -21,7 +38,7 @@ class BioNERModelFactory:
         factory.print_architecture(model)
     """
 
-    def __init__(self, model_checkpoint: str = BIOBERT_CHECKPOINT):
+    def __init__(self, model_checkpoint: str = "dmis-lab/biobert-base-cased-v1.1"):
         self.model_checkpoint = model_checkpoint
 
         # NCBI Disease label space
@@ -29,7 +46,7 @@ class BioNERModelFactory:
         self.label2id = {v: k for k, v in self.id2label.items()}
         self.num_labels = len(self.id2label)
 
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.device = best_device()
 
     def create_model(self) -> BertForTokenClassification:
         """
@@ -41,18 +58,17 @@ class BioNERModelFactory:
         logger.info("Initializing model from checkpoint: %s", self.model_checkpoint)
         logger.info("Targeting device: %s", self.device)
 
-        config = AutoConfig.from_pretrained(
+        # Not AutoConfig, because the config.json of BioBERT has no model_type for it to read.
+        config = BertConfig.from_pretrained(
             self.model_checkpoint,
             num_labels=self.num_labels,
             id2label=self.id2label,
             label2id=self.label2id,
         )
-        # BioBERT v1.1 config lacks model_type — set explicitly for Transformers>=4.45
-        if not hasattr(config, "model_type") or config.model_type is None:
-            config.model_type = "bert"
-
         model = BertForTokenClassification.from_pretrained(
-            self.model_checkpoint, config=config, **weight_loading_kwargs(self.model_checkpoint)
+            self.model_checkpoint,
+            config=config,
+            revision=weights_revision(self.model_checkpoint),
         )
         model.to(self.device)
         logger.info("Model successfully loaded and moved to device.")

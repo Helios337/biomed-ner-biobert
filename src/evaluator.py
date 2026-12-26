@@ -9,13 +9,11 @@ from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 
 logger = logging.getLogger(__name__)
 
-
 class BioNEREvaluator:
     """
     Comprehensive evaluation suite for Biomedical NER.
     Computes both token-level and strict entity-level metrics.
     """
-
     def __init__(self, id2label: dict[int, str]):
         self.id2label = id2label
         self.label_list = [label for label in id2label.values()]
@@ -55,24 +53,21 @@ class BioNEREvaluator:
             "entity_recall": entity_recall,
             "token_f1": tok_f1,
             "flat_true": flat_true,
-            "flat_pred": flat_pred,
+            "flat_pred": flat_pred
         }
 
     def plot_confusion_matrix(
-        self, flat_true: list[str], flat_pred: list[str], save_path: str = "confusion_matrix.png"
+        self,
+        flat_true: list[str],
+        flat_pred: list[str],
+        save_path: str = "confusion_matrix.png",
     ):
         """Plots a token-level confusion matrix to visualize class confusion."""
         cm = confusion_matrix(flat_true, flat_pred, labels=self.label_list)
 
         plt.figure(figsize=(8, 6))
-        sns.heatmap(
-            cm,
-            annot=True,
-            fmt='d',
-            cmap='Blues',
-            xticklabels=self.label_list,
-            yticklabels=self.label_list,
-        )
+        sns.heatmap(cm, annot=True, fmt='d', cmap='Blues',
+                    xticklabels=self.label_list, yticklabels=self.label_list)
         plt.title('Token-Level Confusion Matrix')
         plt.ylabel('True Label')
         plt.xlabel('Predicted Label')
@@ -144,3 +139,4 @@ class BioNEREvaluator:
             entities.append({"entity": " ".join(current_entity), "type": current_type})
 
         return entities
+

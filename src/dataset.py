@@ -1,6 +1,7 @@
 import logging
 from typing import Any
 
+import torch
 from torch.utils.data import DataLoader, Dataset
 from transformers import DataCollatorForTokenClassification, PreTrainedTokenizerFast
 
@@ -75,7 +76,8 @@ def create_dataloaders(
             batch_size=batch_size,
             shuffle=shuffle,
             collate_fn=data_collator,
-            pin_memory=True # Speeds up host-to-device (CPU to GPU) memory transfers
+            # Speeds up host-to-device (CPU to GPU) memory transfers
+            pin_memory=torch.cuda.is_available()
         )
         logger.info(f"Initialized {split} dataloader with {len(dataloaders[split])} batches.")
 

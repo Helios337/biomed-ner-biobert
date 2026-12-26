@@ -4,20 +4,29 @@
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.0+-ee4c2c?logo=pytorch)](https://pytorch.org/)
 [![HuggingFace](https://img.shields.io/badge/🤗-Transformers-FFD21E)](https://huggingface.co/)
 [![CI](https://github.com/Helios337/biomed-ner-biobert/actions/workflows/ci.yml/badge.svg)](https://github.com/Helios337/biomed-ner-biobert/actions)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-green.svg)](LICENSE)
 
-Extract disease entities from biomedical literature using **BioBERT** with strict entity-level evaluation. Features a TF-IDF + Logistic Regression baseline for comparison, comprehensive Error Level Analysis, and a production-ready inference pipeline.
+Find the diseases in biomedical texts with **BioBERT**, scored on exact matches.
+The project includes a TF-IDF and logistic regression baseline to compare with, an analysis of the errors, and a prediction script that also handles long documents.
 
 ---
 
 ## Results
 
-| Model | Token-Level F1 | Entity-Level (Strict) F1 |
-|---|---|---|
-| TF-IDF + Logistic Regression (baseline) | ~65.2% | **41.5%** |
-| BioBERT (dmis-lab/v1.1) | ~93.8% | **87.2%** |
+Measured on the 941 test sentences of NCBI Disease, which training never sees:
 
-The massive gap between token and entity F1 demonstrates why sequence-labeling models must be evaluated on exact span matches, not per-token accuracy.
+| Model | Token-level F1 | Entity-level (strict) F1 | Precision | Recall |
+|---|---|---|---|---|
+| TF-IDF + logistic regression (baseline) | 50.7% | **28.6%** | 20.2% | 49.2% |
+| BioBERT (dmis-lab/v1.1) | 90.6% | **87.5%** | 85.6% | 89.5% |
+
+Precision and recall are entity-level too.
+The BioBERT row is one training run with the settings in `configs/base_config.yaml`, which took 19 minutes on an Apple M3.
+Another run can differ a little.
+`python scripts/evaluate.py` prints these numbers again.
+
+The baseline shows why exact matches matter.
+It finds 69% of the disease words, but only 49% of the names with both ends in the right place, and four out of five names it marks are wrong.
 
 ## Quick Start
 
@@ -28,12 +37,40 @@ cd biomed-ner-biobert
 python3 -m venv venv && source venv/bin/activate
 pip install -e ".[dev]"
 
-# Train (5 epochs on NCBI Disease)
+# Train (5 epochs on NCBI Disease, saves the best model to models/best_biobert)
 python scripts/train.py --config configs/base_config.yaml
 
-# Run inference
-python -c "from src.inference import BioNERPipeline; p = BioNERPipeline(); print(p.predict('Patient with colorectal cancer and type 2 diabetes'))"
+# Score the model and the baseline on the test set, with figures in results/
+python scripts/evaluate.py
+
+# Find the diseases in a text, or in a file with "< abstract.txt"
+python scripts/predict.py "Patient with colorectal cancer and type 2 diabetes"
 ```
+
+The last command prints:
+
+```json
+{
+    "text": "Patient with colorectal cancer and type 2 diabetes",
+    "entities": [
+        {
+            "entity_type": "Disease",
+            "start_char": 13,
+            "end_char": 30,
+            "text": "colorectal cancer"
+        },
+        {
+            "entity_type": "Disease",
+            "start_char": 35,
+            "end_char": 50,
+            "text": "type 2 diabetes"
+        }
+    ]
+}
+```
+
+The trained model is not part of the repository, so train it first.
+Without a trained model, `predict.py` says so and stops.
 
 ## Project Structure
 
@@ -47,17 +84,21 @@ biomed-ner-biobert/
 │   ├── model_factory.py         # Model creation with config
 │   ├── trainer.py               # Training loop with early stopping
 │   ├── evaluator.py             # Token-level + entity-level metrics + viz
-│   ├── inference.py             # Production inference pipeline
+│   ├── inference.py             # Prediction, also for texts over 512 tokens
 │   ├── error_analysis.py        # Structured error categorization
 │   └── baseline_model.py        # TF-IDF + Logistic Regression baseline
 ├── scripts/
 │   ├── train.py                 # Training entry point
-│   ├── preprocess_data.py       # Data download script
+│   ├── evaluate.py              # Scores and error analysis on the test set
+│   ├── predict.py               # Find the diseases in a text
+│   ├── preprocess_data.py       # Save the data as JSON files (optional)
 │   └── run_train.sh             # Shell wrapper for training
 ├── configs/
 │   └── base_config.yaml         # Default hyperparameters
 ├── tests/
-│   └── test_alignment.py        # Label alignment unit tests
+│   ├── test_alignment.py        # Each label stays on the first piece of its word
+│   ├── test_model_loading.py    # Only a complete, trained model is used
+│   └── test_pipeline.py         # Train, save, load and predict with a tiny model
 ├── .github/workflows/ci.yml     # CI pipeline
 ├── Dockerfile                   # Container build
 ├── pyproject.toml               # Project metadata & build config
@@ -81,12 +122,19 @@ flowchart LR
 
 ### Label Alignment Strategy
 
-WordPiece tokenization splits rare biomedical terms (e.g., `neurofibromatosis` → `["neuro", "##fib", "##roma", "##tosis"]`). To avoid inflating loss on subwords, only the *first* subword token receives the true BIO label. Subsequent subwords and special tokens (`[CLS]`, `[SEP]`) are masked with `-100`.
+WordPiece tokenization splits rare biomedical terms: `neurofibromatosis` becomes `ne ##uro ##fi ##bro ##mat ##osis`.
+So that a long word does not count six times, only its *first* piece receives the true BIO label.
+The other pieces and the special tokens (`[CLS]`, `[SEP]`) are masked with `-100`.
 
 ### Evaluation
 
-- **Token-level** (per-tag accuracy) — misleading because the dominant "O" class inflates scores
-- **Entity-level** (strict span match via `seqeval`) — a prediction is correct only if both boundaries AND entity type match exactly
+- **Token-level**: the F1 score of the two disease tags, `B-Disease` and `I-Disease`. A name that is only partly found still counts in part.
+- **Entity-level** (strict span match with `seqeval`): a name counts only if its first word, its last word and its type are all right.
+
+### Long documents
+
+BioBERT reads at most 512 pieces at a time.
+A longer text is read in windows that overlap by 128 pieces, and each word takes its tag from the window where it has the most text around it.
 
 ## Test it
 
@@ -95,23 +143,27 @@ pip install -e ".[dev]"
 python -m pytest tests/ -v
 ```
 
-The test checks that each label stays on the first piece of its word after tokenization.
+The tests train a tiny model on a few sentences, save it, load it and predict with it, so the whole path is checked in about a minute and without a graphics card.
+They also check that each label stays on the first piece of its word, that long texts work, and that an untrained or incomplete model is refused.
 
 ## Error Analysis
 
-| Category | % of Errors | Description |
-|---|---|---|
-| Boundary Errors | ~40% | Model finds entity but truncates modifiers |
-| Rare Entity Errors | ~25% | False negatives on obscure/zero-shot terms |
-| Long Sentence Errors | ~20% | Attention degrades beyond 50 tokens |
-| Spurious Entities | ~15% | Hallucinated disease from symptom text |
+The model above makes 181 errors on the 960 disease names of the test set:
+
+| Category | Errors | Share | Description |
+|---|---|---|---|
+| Boundary errors | 75 | 41% | The name is found, but a word is missing or too many, such as "malignancy" for "clonal malignancy" |
+| Spurious entities | 71 | 39% | Something is marked that is not a disease in the test data |
+| Rare names missed | 23 | 13% | The name occurs fewer than five times in the training data |
+| Other names missed | 12 | 7% | The name is common in the training data and was still missed |
+
+Long sentences are not harder for this model: the entity F1 is 90.0% up to 20 words, 86.6% from 21 to 40 words and 87.4% above that.
 
 ## Future Work
 
 - CRF layer on top of BERT to enforce valid BIO transitions
 - UMLS data augmentation for rare entity robustness
-- Sliding window inference for long documents (>512 tokens)
 
 ## License
 
-MIT
+Apache 2.0. See [LICENSE](LICENSE).
