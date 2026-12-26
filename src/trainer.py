@@ -10,6 +10,7 @@ from transformers import get_linear_schedule_with_warmup
 
 logger = logging.getLogger(__name__)
 
+
 def set_reproducibility(seed: int = 42):
     """Locks all sources of randomness for strict reproducibility."""
     random.seed(seed)
@@ -22,10 +23,12 @@ def set_reproducibility(seed: int = 42):
         torch.backends.cudnn.benchmark = False
     logger.info(f"Random seed set to {seed} across all environments.")
 
+
 class BioNERTrainer:
     """
     Research-grade training loop for Named Entity Recognition.
     """
+
     def __init__(
         self,
         model: torch.nn.Module,
@@ -38,7 +41,7 @@ class BioNERTrainer:
         warmup_ratio: float = 0.1,
         max_grad_norm: float = 1.0,
         patience: int = 2,
-        output_dir: str = "./models/best_biobert"
+        output_dir: str = "./models/best_biobert",
     ):
         self.model = model
         self.train_loader = dataloaders["train"]
@@ -130,7 +133,7 @@ class BioNERTrainer:
             "val_loss": total_loss / len(self.val_loader),
             "precision": precision_score(all_labels, all_preds),
             "recall": recall_score(all_labels, all_preds),
-            "f1": f1_score(all_labels, all_preds)
+            "f1": f1_score(all_labels, all_preds),
         }
         return metrics
 
@@ -204,6 +207,7 @@ class BioNERTrainer:
                 break
 
         logger.info(f"Training Complete. Best Validation F1: {best_f1:.4f}")
+
 
 # --- Execution Example ---
 if __name__ == "__main__":
