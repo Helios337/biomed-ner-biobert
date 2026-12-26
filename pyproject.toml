@@ -8,7 +8,7 @@ version = "1.0.0"
 description = "Biomedical Named Entity Recognition using BioBERT with strict entity-level evaluation"
 readme = "README.md"
 authors = [{ name = "Aditya Gupta", email = "akg1082004@gmail.com" }]
-license = { text = "MIT" }
+license = { text = "Apache-2.0" }
 classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",

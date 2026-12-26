@@ -1,12 +1,11 @@
-import torch
 import logging
-import numpy as np
+from typing import Any
+
 import matplotlib.pyplot as plt
 import seaborn as sns
-from typing import List, Dict, Tuple, Any
-from sklearn.metrics import precision_recall_fscore_support, confusion_matrix
 from seqeval.metrics import classification_report as seqeval_report
 from seqeval.metrics import f1_score, precision_score, recall_score
+from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 
 logger = logging.getLogger(__name__)
 
@@ -15,12 +14,14 @@ class BioNEREvaluator:
     Comprehensive evaluation suite for Biomedical NER.
     Computes both token-level and strict entity-level metrics.
     """
-    def __init__(self, id2label: Dict[int, str]):
+    def __init__(self, id2label: dict[int, str]):
         self.id2label = id2label
         self.label_list = [label for label in id2label.values()]
         self.ignore_index = -100
 
-    def compute_metrics(self, true_labels: List[List[str]], pred_labels: List[List[str]]) -> Dict[str, Any]:
+    def compute_metrics(
+        self, true_labels: list[list[str]], pred_labels: list[list[str]]
+    ) -> dict[str, Any]:
         """
         Computes both Entity-level (seqeval) and Token-level (sklearn) metrics.
         """
@@ -28,7 +29,7 @@ class BioNEREvaluator:
         entity_precision = precision_score(true_labels, pred_labels)
         entity_recall = recall_score(true_labels, pred_labels)
         entity_f1 = f1_score(true_labels, pred_labels)
-        
+
         logger.info("\n=== Entity-Level Classification Report (Seqeval) ===")
         print(seqeval_report(true_labels, pred_labels))
 
@@ -38,12 +39,12 @@ class BioNEREvaluator:
         flat_pred = [tag for seq in pred_labels for tag in seq]
 
         # Calculate macro token metrics, ignoring 'O' to see actual entity token performance
-        labels_to_evaluate = [l for l in self.label_list if l != 'O']
+        labels_to_evaluate = [label for label in self.label_list if label != 'O']
         tok_p, tok_r, tok_f1, _ = precision_recall_fscore_support(
             flat_true, flat_pred, labels=labels_to_evaluate, average='macro', zero_division=0
         )
 
-        logger.info(f"\n=== Token-Level Metrics (Macro, excluding 'O') ===")
+        logger.info("\n=== Token-Level Metrics (Macro, excluding 'O') ===")
         logger.info(f"Precision: {tok_p:.4f} | Recall: {tok_r:.4f} | F1: {tok_f1:.4f}")
 
         return {
@@ -55,12 +56,17 @@ class BioNEREvaluator:
             "flat_pred": flat_pred
         }
 
-    def plot_confusion_matrix(self, flat_true: List[str], flat_pred: List[str], save_path: str = "confusion_matrix.png"):
+    def plot_confusion_matrix(
+        self,
+        flat_true: list[str],
+        flat_pred: list[str],
+        save_path: str = "confusion_matrix.png",
+    ):
         """Plots a token-level confusion matrix to visualize class confusion."""
         cm = confusion_matrix(flat_true, flat_pred, labels=self.label_list)
-        
+
         plt.figure(figsize=(8, 6))
-        sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', 
+        sns.heatmap(cm, annot=True, fmt='d', cmap='Blues',
                     xticklabels=self.label_list, yticklabels=self.label_list)
         plt.title('Token-Level Confusion Matrix')
         plt.ylabel('True Label')
@@ -70,10 +76,16 @@ class BioNEREvaluator:
         plt.close()
         logger.info(f"Confusion matrix saved to {save_path}")
 
-    def plot_learning_curves(self, train_losses: List[float], val_losses: List[float], val_f1s: List[float], save_path: str = "learning_curves.png"):
+    def plot_learning_curves(
+        self,
+        train_losses: list[float],
+        val_losses: list[float],
+        val_f1s: list[float],
+        save_path: str = "learning_curves.png",
+    ):
         """Visualizes training and validation progression."""
         epochs = range(1, len(train_losses) + 1)
-        
+
         fig, ax1 = plt.subplots(figsize=(10, 5))
 
         # Plot Losses
@@ -97,7 +109,7 @@ class BioNEREvaluator:
         plt.close()
         logger.info(f"Learning curves saved to {save_path}")
 
-    def extract_entities(self, tokens: List[str], tags: List[str]) -> List[Dict[str, str]]:
+    def extract_entities(self, tokens: list[str], tags: list[str]) -> list[dict[str, str]]:
         """Helper to stitch BIO tags back into human-readable entity spans."""
         entities = []
         current_entity = []
@@ -121,10 +133,10 @@ class BioNEREvaluator:
                     entities.append({"entity": " ".join(current_entity), "type": current_type})
                     current_entity = []
                     current_type = None
-                    
+
         # Catch entity at the very end
         if current_entity:
             entities.append({"entity": " ".join(current_entity), "type": current_type})
-            
+
         return entities
 

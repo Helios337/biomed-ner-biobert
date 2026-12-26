@@ -21,6 +21,9 @@ data/raw/*
 data/processed/*
 !data/.gitkeep
 
+# Scores and figures from scripts/evaluate.py
+results/
+
 # Logs
 logs/*
 !logs/.gitkeep

@@ -1,4 +1,4 @@
-.PHONY: install train test clean lint infer docker-build
+.PHONY: install train train-quick evaluate test infer lint format clean docker-build docker-run
 
 # ── Environment ──────────────────────────────────────────────
 VENV = venv
@@ -21,13 +21,16 @@ train: install
 train-quick: install
 	$(PYTHON) scripts/train.py --config configs/base_config.yaml --epochs 3
 
+evaluate: install
+	$(PYTHON) scripts/evaluate.py --config configs/base_config.yaml
+
 # ── Testing ──────────────────────────────────────────────────
 test: install
 	$(PYTHON) -m pytest tests/ -v --tb=short
 
 # ── Inference ────────────────────────────────────────────────
 infer: install
-	$(PYTHON) -c "from src.inference import BioNERPipeline; p = BioNERPipeline(); print(p.predict('Patient with colorectal cancer'))"
+	$(PYTHON) scripts/predict.py "Patient with colorectal cancer and type 2 diabetes"
 
 # ── Quality ──────────────────────────────────────────────────
 lint: install
@@ -51,4 +54,4 @@ docker-build:
 	docker build -t biomed-ner-biobert .
 
 docker-run:
-	docker run --gpus all -p 8000:8000 biomed-ner-biobert
+	docker run --rm -v "$(CURDIR)/models:/app/models" biomed-ner-biobert
