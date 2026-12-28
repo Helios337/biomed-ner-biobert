@@ -1,0 +1,37 @@
+# configs/side_effects_full.yaml
+# The strongest training for the side-effect finder. It needs an Nvidia graphics card, such as
+# the free one of Google Colab: open notebooks/train_on_colab.ipynb there.
+
+experiment_name: "side_effects_full"
+seed: 42
+dataset: "bc5cdr"
+more_training_data: true  # 9,492 sentences instead of 5,228
+
+# scripts/train_full.py trains each of these and keeps the one with the best validation F1.
+# Remove a line to skip that model.
+candidates:
+  - name: "biolinkbert-large"
+    checkpoint: "michiyasunaga/BioLinkBERT-large"
+    lowercase: true
+    learning_rate: 2.0e-5
+  - name: "biolinkbert-large-again"  # The same with another random start, which can score better
+    checkpoint: "michiyasunaga/BioLinkBERT-large"
+    lowercase: true
+    learning_rate: 2.0e-5
+    seed: 43
+  - name: "biobert-base"
+    checkpoint: "dmis-lab/biobert-base-cased-v1.1"
+    lowercase: false
+    learning_rate: 3.0e-5
+
+model:
+  output_dir: "./models/side_effects"
+
+training:
+  epochs: 20
+  batch_size: 16
+  weight_decay: 0.01
+  warmup_ratio: 0.1
+  max_grad_norm: 1.0
+  patience: 5
+  mixed_precision: true

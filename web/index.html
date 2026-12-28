@@ -131,7 +131,7 @@ const search = async name => {
   $("go").disabled = true;
   $("status").textContent = `Reading papers about ${name}. This can take a minute.`;
   try {
-    const response = await fetch(`/api/search?medicine=${encodeURIComponent(name)}`);
+    const response = await fetch(`api/search?medicine=${encodeURIComponent(name)}`);
     const answer = await response.json();
     if (response.ok) show(answer); else $("status").textContent = answer.error;
   } catch {

@@ -1,7 +1,7 @@
 # Biomedical NER with BioBERT
 
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11-blue?logo=python)](https://www.python.org/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.0+-ee4c2c?logo=pytorch)](https://pytorch.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.3+-ee4c2c?logo=pytorch)](https://pytorch.org/)
 [![HuggingFace](https://img.shields.io/badge/🤗-Transformers-FFD21E)](https://huggingface.co/)
 [![CI](https://github.com/Helios337/biomed-ner-biobert/actions/workflows/ci.yml/badge.svg)](https://github.com/Helios337/biomed-ner-biobert/actions)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-green.svg)](LICENSE)
@@ -27,6 +27,19 @@ Problems that a sentence blames on the medicine come first. The others can be an
 
 > This is a study project, not medical advice.
 
+### Train and use it in Google Colab
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Helios337/biomed-ner-biobert/blob/claude/dazzling-lamport-qh24w5/notebooks/train_on_colab.ipynb)
+
+The notebook trains at full strength on Colab's graphics card and then runs the app there.
+It trains [BioLinkBERT-large](https://huggingface.co/michiyasunaga/BioLinkBERT-large) twice and BioBERT once, each with up to 20 passes over 9,492 sentences, and keeps the best.
+Finished models are saved to your Google Drive.
+
+### Or on your own computer
+
+This trains a small version: BioBERT, with 3 passes over 5,228 sentences.
+With an Nvidia card, `python scripts/train_full.py` does the full training instead.
+
 ```bash
 pip install -e ".[dev]"
 
@@ -44,10 +57,10 @@ Finding the names, on the 5,865 test sentences of BC5CDR, which training never s
 | Model | Medicines | Diseases | Both |
 |---|---|---|---|
 | TF-IDF + logistic regression (baseline) | 47.1% | 32.5% | 39.9% |
-| BioBERT, 3 epochs, one run | 93.5% | 83.7% | 89.0% |
+| The small version, one run | 93.5% | 83.7% | 89.0% |
 | BioBERT in [its paper](https://doi.org/10.1093/bioinformatics/btz682) | 93.5% | 87.2% | |
 
-`python scripts/evaluate.py --config configs/side_effects.yaml` prints the first two rows again.
+`python scripts/evaluate.py --config configs/side_effects.yaml` prints the first two rows again, or the scores of the full version after training that.
 
 Deciding whether a sentence blames the medicine is done by simple rules about the words in between, such as "induced" or "treated with".
 On four medicines that were not used to write the rules (famotidine, ibuprofen, metformin and amiodarone), 48 of 50 random sentences under "Reported as a side effect" were right, and about 3 of 30 under "Only mentioned together" were side effects that the rules missed.
@@ -138,18 +151,22 @@ biomed-ner-biobert/
 │   ├── pubmed.py                # Fetches papers about a medicine
 │   ├── side_effects.py          # Links health problems to a medicine
 │   └── baseline_model.py        # TF-IDF + Logistic Regression baseline
+├── notebooks/
+│   └── train_on_colab.ipynb     # Full training and the app, in Google Colab
 ├── web/
 │   └── index.html               # Page of the side-effect finder
 ├── scripts/
 │   ├── app.py                   # Starts the side-effect finder
 │   ├── train.py                 # Training entry point
+│   ├── train_full.py            # Trains several models and keeps the best
 │   ├── evaluate.py              # Scores and error analysis on the test set
 │   ├── predict.py               # Find the diseases in a text
 │   ├── preprocess_data.py       # Save the data as JSON files (optional)
 │   └── run_train.sh             # Shell wrapper for training
 ├── configs/
 │   ├── base_config.yaml         # The disease model
-│   └── side_effects.yaml        # The medicine and disease model
+│   ├── side_effects.yaml        # The medicine and disease model, small version
+│   └── side_effects_full.yaml   # The same at full strength, for a graphics card
 ├── tests/
 │   ├── test_alignment.py        # Each label stays on the first piece of its word
 │   ├── test_model_loading.py    # Only a complete, trained model is used

@@ -2,7 +2,7 @@ import json
 import logging
 from pathlib import Path
 
-from datasets import Dataset, DatasetDict, load_dataset
+from datasets import Dataset, DatasetDict, concatenate_datasets, load_dataset
 
 # Configure logging for reproducibility and debugging
 logging.basicConfig(
@@ -107,8 +107,20 @@ class BC5CDRDataLoader(NCBIDiseaseDataLoader):
         "test": "BC5CDR Test.json",
     }
 
-    def __init__(self, folder: str = str(Path(__file__).resolve().parents[1] / "data" / "raw")):
+    # The part of the validation data that stays validation data with more_training_data
+    KEPT_FOR_VALIDATION = 0.2
+
+    def __init__(
+        self,
+        folder: str = str(Path(__file__).resolve().parents[1] / "data" / "raw"),
+        more_training_data: bool = False,
+    ):
+        """
+        The validation file is as large as the training file. With more_training_data, the
+        first 80% of it is used for training too. The test data never is.
+        """
         self.folder = Path(folder)
+        self.more_training_data = more_training_data
         self.label2id = json.loads((self.folder / "BC5CDR label.json").read_text(encoding="utf-8"))
         self.id2label = {number: label for label, number in self.label2id.items()}
         self.dataset: DatasetDict = None
@@ -123,6 +135,12 @@ class BC5CDRDataLoader(NCBIDiseaseDataLoader):
                 "tokens": [row["tokens"] for row in rows],
                 "ner_tags": [row["tags"] for row in rows],
             })
+        if self.more_training_data:
+            # Cut in one place, not at random: the sentences of one paper follow each other
+            rows = splits["validation"]
+            cut = int(len(rows) * (1 - self.KEPT_FOR_VALIDATION))
+            splits["train"] = concatenate_datasets([splits["train"], rows.select(range(cut))])
+            splits["validation"] = rows.select(range(cut, len(rows)))
         self.dataset = DatasetDict(splits)
         return self.dataset
 
@@ -132,7 +150,8 @@ LOADERS = {"ncbi_disease": NCBIDiseaseDataLoader, "bc5cdr": BC5CDRDataLoader}
 
 def create_data_loader(config: dict) -> NCBIDiseaseDataLoader:
     """The loader for the dataset that a config file names. Without a name: NCBI Disease."""
-    return LOADERS[config.get("dataset", "ncbi_disease")]()
+    options = {"more_training_data": True} if config.get("more_training_data") else {}
+    return LOADERS[config.get("dataset", "ncbi_disease")](**options)
 
 
 # --- Execution Example ---

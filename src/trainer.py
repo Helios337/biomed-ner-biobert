@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import random
@@ -42,6 +43,7 @@ class BioNERTrainer:
         max_grad_norm: float = 1.0,
         patience: int = 2,
         output_dir: str = "./models/best_biobert",
+        mixed_precision: bool = False,
     ):
         self.model = model
         self.train_loader = dataloaders["train"]
@@ -54,6 +56,9 @@ class BioNERTrainer:
         self.patience = patience
         self.output_dir = output_dir
         self.ignore_index = -100
+        # Half the memory and about twice the speed, on an Nvidia card only
+        self.mixed_precision = mixed_precision and device.type == "cuda"
+        self.scaler = torch.amp.GradScaler("cuda", enabled=self.mixed_precision)
 
         # Create output directory
         os.makedirs(self.output_dir, exist_ok=True)
@@ -121,7 +126,8 @@ class BioNERTrainer:
                 attention_mask = batch["attention_mask"].to(self.device)
                 labels = batch["labels"].to(self.device)
 
-                outputs = self.model(input_ids, attention_mask=attention_mask, labels=labels)
+                with torch.autocast("cuda", torch.float16, enabled=self.mixed_precision):
+                    outputs = self.model(input_ids, attention_mask=attention_mask, labels=labels)
                 total_loss += outputs.loss.item()
 
                 preds, trues = self._align_predictions(outputs.logits, labels)
@@ -137,9 +143,13 @@ class BioNERTrainer:
         }
         return metrics
 
-    def train(self):
-        """Executes the training loop with Early Stopping."""
+    def train(self) -> float:
+        """Executes the training loop with Early Stopping. Returns the best validation F1."""
         logger.info("=== Starting Research-Grade Training ===")
+        history = []
+        summary = os.path.join(self.output_dir, "training.json")
+        if os.path.exists(summary):
+            os.remove(summary)  # From an earlier training
         best_f1 = -1.0  # So the first epoch is always saved, even with a score of 0
         epochs_without_improvement = 0
 
@@ -158,19 +168,25 @@ class BioNERTrainer:
                 labels = batch["labels"].to(self.device)
 
                 # Forward pass
-                outputs = self.model(input_ids, attention_mask=attention_mask, labels=labels)
+                with torch.autocast("cuda", torch.float16, enabled=self.mixed_precision):
+                    outputs = self.model(input_ids, attention_mask=attention_mask, labels=labels)
                 loss = outputs.loss
                 total_train_loss += loss.item()
 
                 # Backward pass
-                loss.backward()
+                self.scaler.scale(loss).backward()
 
                 # Gradient Clipping
+                self.scaler.unscale_(self.optimizer)
                 torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.max_grad_norm)
 
                 # Optimization step
-                self.optimizer.step()
-                self.scheduler.step()
+                scale = self.scaler.get_scale()
+                self.scaler.step(self.optimizer)
+                self.scaler.update()
+                # The scaler skips a step whose numbers got too large, and then lowers the scale
+                if self.scaler.get_scale() >= scale:
+                    self.scheduler.step()
 
                 progress_bar.set_postfix({"loss": f"{loss.item():.4f}"})
 
@@ -186,6 +202,8 @@ class BioNERTrainer:
                 f"Validation (Entity-Level) -> Precision: {val_metrics['precision']:.4f} | "
                 f"Recall: {val_metrics['recall']:.4f} | F1: {val_metrics['f1']:.4f}"
             )
+
+            history.append({"epoch": epoch, "train_loss": avg_train_loss, **val_metrics})
 
             # Early Stopping & Checkpointing logic based purely on Strict F1
             if val_metrics["f1"] > best_f1:
@@ -207,6 +225,10 @@ class BioNERTrainer:
                 break
 
         logger.info(f"Training Complete. Best Validation F1: {best_f1:.4f}")
+        # Written last, so a folder with this file has a model whose training was finished
+        with open(summary, "w") as file:
+            json.dump({"best_f1": float(best_f1), "epochs": history}, file, indent=2, default=float)
+        return best_f1
 
 
 # --- Execution Example ---

@@ -142,6 +142,18 @@ def test_medicine_data_is_complete():
     assert all(loader.validate_bio_sequence(name) for name in sizes)
 
 
+def test_more_training_data_leaves_the_test_data_alone():
+    plain = BC5CDRDataLoader().load_data()
+    more = BC5CDRDataLoader(more_training_data=True).load_data()
+    assert {name: len(rows) for name, rows in more.items()} == {
+        "train": 9492, "validation": 1066, "test": 5865,
+    }
+    assert more["test"]["tokens"] == plain["test"]["tokens"]
+    assert more["train"]["tokens"][5228:] + more["validation"]["tokens"][:] == (
+        plain["validation"]["tokens"][:]
+    )
+
+
 def test_capitals_can_be_kept():
     assert BioTokenizer(lowercase=False).tokenizer.tokenize("Wilson") == ["Wilson"]
 

@@ -63,7 +63,8 @@ def main(config_path, epochs=None):
         warmup_ratio=config['training']['warmup_ratio'],
         max_grad_norm=config['training']['max_grad_norm'],
         patience=config['training']['patience'],
-        output_dir=config['model']['output_dir']
+        output_dir=config['model']['output_dir'],
+        mixed_precision=config['training'].get('mixed_precision', False)
     )
 
     # Prediction needs the vocabulary next to the weights that the trainer saves.

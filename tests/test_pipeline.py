@@ -69,6 +69,30 @@ def test_evaluate_script(trained):
     assert (trained / "results" / "biobert_confusion.png").stat().st_size > 1000
 
 
+def test_full_training_keeps_the_best_and_can_continue(trained, tmp_path):
+    """What the Colab notebook runs, with two tiny models."""
+    settings = yaml.safe_load((ROOT / "configs/side_effects_full.yaml").read_text())
+    settings["candidates"] = [
+        {"name": name, "checkpoint": str(trained / "start"), "lowercase": True,
+         "learning_rate": rate}
+        for name, rate in (("slow", 1e-9), ("fast", 5e-3))
+    ]
+    settings["training"].update(epochs=1, batch_size=64)
+    settings["model"]["output_dir"] = str(tmp_path / "chosen")
+    (tmp_path / "full.yaml").write_text(yaml.safe_dump(settings))
+    arguments = ["train_full.py", "--config", tmp_path / "full.yaml", "--keep", tmp_path / "drive"]
+
+    first = run_script(*arguments, "--work", tmp_path / "one")
+    assert "Training slow (1 of 2)" in first and "Training fast (2 of 2)" in first
+    chosen = json.loads((tmp_path / "chosen" / "training.json").read_text())
+    assert chosen == json.loads((tmp_path / "one" / "fast" / "training.json").read_text())
+    assert BioNERPipeline(str(tmp_path / "chosen")).id2label[1] == "B-Chemical"
+
+    # After an interruption the work folder is gone, but the kept models are not
+    second = run_script(*arguments, "--work", tmp_path / "two")
+    assert "Training" not in second and second.count("was trained before") == 2
+
+
 def test_dataset_is_complete():
     loader = NCBIDiseaseDataLoader()
     assert {name: len(rows) for name, rows in loader.load_data().items()} == {
