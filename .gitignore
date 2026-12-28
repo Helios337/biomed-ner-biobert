@@ -11,9 +11,7 @@ venv/
 env/
 
 # Model artifacts
-models/*.bin
-models/*.safetensors
-models/*.pth
+models/*
 !models/.gitkeep
 
 # Data
@@ -46,4 +44,4 @@ Thumbs.db
 test_outputs/
 
 # MLflow
-mlruns/
+mlruns/

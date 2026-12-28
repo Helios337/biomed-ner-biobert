@@ -1,6 +1,8 @@
+import json
 import logging
+from pathlib import Path
 
-from datasets import DatasetDict, load_dataset
+from datasets import Dataset, DatasetDict, load_dataset
 
 # Configure logging for reproducibility and debugging
 logging.basicConfig(
@@ -61,13 +63,17 @@ class NCBIDiseaseDataLoader:
             # Constraint 2: BIO transitions
             for i, tag_id in enumerate(tags):
                 current_tag = self.id2label[tag_id]
-                if current_tag == "I-Disease":
+                if current_tag.startswith("I-"):
                     if i == 0:
-                        logger.error(f"Corruption at index {idx}: Sentence starts with I-Disease.")
+                        logger.error(
+                            f"Corruption at index {idx}: Sentence starts with {current_tag}."
+                        )
                         return False
                     prev_tag = self.id2label[tags[i-1]]
-                    if prev_tag == "O":
-                        logger.error(f"Corruption at index {idx}: I-Disease follows O.")
+                    if prev_tag[2:] != current_tag[2:]:
+                        logger.error(
+                            f"Corruption at index {idx}: {current_tag} follows {prev_tag}."
+                        )
                         return False
 
         logger.info(f"Validation passed for {split}. No corruption detected.")
@@ -88,6 +94,45 @@ class NCBIDiseaseDataLoader:
         for token, tag in zip(tokens, tags):
             print(f"{token:<20} | {tag}")
         print("-" * 35)
+
+
+class BC5CDRDataLoader(NCBIDiseaseDataLoader):
+    """
+    The BC5CDR data in data/raw: sentences from PubMed with the medicines (and other
+    chemicals) and the diseases marked.
+    """
+    FILES = {
+        "train": "BC5CDR Train Data.json",
+        "validation": "BC5CDR valid.json",
+        "test": "BC5CDR Test.json",
+    }
+
+    def __init__(self, folder: str = str(Path(__file__).resolve().parents[1] / "data" / "raw")):
+        self.folder = Path(folder)
+        self.label2id = json.loads((self.folder / "BC5CDR label.json").read_text(encoding="utf-8"))
+        self.id2label = {number: label for label, number in self.label2id.items()}
+        self.dataset: DatasetDict = None
+
+    def load_data(self) -> DatasetDict:
+        """Reads the three files. Each line of a file is one sentence."""
+        splits = {}
+        for split, name in self.FILES.items():
+            with open(self.folder / name, encoding="utf-8") as file:
+                rows = [json.loads(line) for line in file]
+            splits[split] = Dataset.from_dict({
+                "tokens": [row["tokens"] for row in rows],
+                "ner_tags": [row["tags"] for row in rows],
+            })
+        self.dataset = DatasetDict(splits)
+        return self.dataset
+
+
+LOADERS = {"ncbi_disease": NCBIDiseaseDataLoader, "bc5cdr": BC5CDRDataLoader}
+
+
+def create_data_loader(config: dict) -> NCBIDiseaseDataLoader:
+    """The loader for the dataset that a config file names. Without a name: NCBI Disease."""
+    return LOADERS[config.get("dataset", "ncbi_disease")]()
 
 
 # --- Execution Example ---

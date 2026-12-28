@@ -47,7 +47,13 @@ class BioNEREvaluator:
         logger.info("\n=== Token-Level Metrics (Macro, excluding 'O') ===")
         logger.info(f"Precision: {tok_p:.4f} | Recall: {tok_r:.4f} | F1: {tok_f1:.4f}")
 
+        # One F1 per kind of name, when there is more than one kind
+        report = seqeval_report(true_labels, pred_labels, output_dict=True, zero_division=0)
+        kinds = [name for name in report if not name.endswith(" avg")]
+        per_kind = {f"{kind.lower()}_f1": report[kind]["f1-score"] for kind in kinds}
+
         return {
+            **(per_kind if len(kinds) > 1 else {}),
             "entity_f1": entity_f1,
             "entity_precision": entity_precision,
             "entity_recall": entity_recall,

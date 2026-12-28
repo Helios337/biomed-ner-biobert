@@ -9,13 +9,22 @@ class BioTokenizer:
     """
     Handles BioBERT WordPiece tokenization and robust BIO label alignment.
     """
-    def __init__(self, model_checkpoint: str = "dmis-lab/biobert-base-cased-v1.1"):
+    def __init__(
+        self,
+        model_checkpoint: str = "dmis-lab/biobert-base-cased-v1.1",
+        lowercase: bool = True,
+    ):
+        """
+        BioBERT was trained on text with capital letters, but its download does not say so, and
+        the tokenizer then makes everything lowercase. Pass lowercase=False to keep the capitals.
+        The default stays True because the disease model and its scores in the README use it.
+        """
         self.model_checkpoint = model_checkpoint
         logger.info(f"Loading tokenizer: {self.model_checkpoint}")
 
         # BertTokenizerFast gives us word_ids() access for label alignment
         self.tokenizer: BertTokenizerFast = BertTokenizerFast.from_pretrained(
-            self.model_checkpoint
+            self.model_checkpoint, do_lower_case=lowercase
         )
         # BioBERT does not say how long a text may be, and BERT fails on more than this.
         self.tokenizer.model_max_length = 512

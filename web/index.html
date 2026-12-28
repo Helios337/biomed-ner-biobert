@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Side-effect finder</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#ffffff,#161214); --ink:light-dark(#21161b,#f4ecef); --soft:light-dark(#6a5960,#b9a8af);
+  --field:light-dark(#8c1c3f,#5e1530); --on-field:#fff; --line:light-dark(#e6dce0,#3a2d33);
+  --problem:light-dark(#ffd9c7,#6b2f17); --medicine:light-dark(#cfe8ff,#173f63); --bar:light-dark(#e4572e,#f0754f);
+  --calm:light-dark(#9b8a91,#8b7a81);
+}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:var(--field);color:var(--on-field);padding:clamp(28px,5vw,52px) 0 clamp(16px,3vw,28px)}
+header>*,main,footer{width:min(860px,100% - 32px);margin-inline:auto}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;margin:0 auto 12px;letter-spacing:-.02em}
+header p{margin-block:0 24px}
+form{display:flex;gap:10px;flex-wrap:wrap}
+input{flex:1 1 240px;min-height:52px;padding:0 16px;font:inherit;font-size:18px;border:0;border-radius:8px;background:#fff;color:#21161b}
+button{font:inherit;cursor:pointer}
+form button{min-height:52px;padding:0 26px;border:0;border-radius:8px;background:#21161b;color:#fff;font-weight:700}
+form button:disabled{opacity:.6;cursor:wait}
+:focus-visible{outline:3px solid #ffb59a;outline-offset:2px}
+.try{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin-top:14px}
+.try button{min-height:44px;padding:0;background:none;border:0;color:inherit;text-decoration:underline;text-underline-offset:4px}
+main{padding:32px 0 24px}
+h2{font-size:26px;line-height:1.2;margin:0 0 4px}
+h3{font-size:20px;margin:36px 0 2px}
+.note{color:var(--soft);margin:0 0 12px}
+details{border-top:1px solid var(--line)}
+details:last-of-type{border-bottom:1px solid var(--line)}
+summary{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 0;min-height:52px;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary b{overflow-wrap:anywhere}
+summary b::first-letter{text-transform:uppercase}
+.track i{display:block;height:12px;border-radius:3px;background:var(--bar)}
+.quiet .track i{background:var(--calm)}
+.count{color:var(--soft);font-size:15px;white-space:nowrap}
+blockquote{margin:0 0 18px}
+blockquote p{margin:0 0 4px}
+mark{color:inherit;border-radius:3px;padding:1px 3px}
+mark.problem{background:var(--problem)} mark.medicine{background:var(--medicine)}
+a{color:inherit;text-underline-offset:3px}
+blockquote a{color:var(--soft);font-size:15px}
+.more{min-height:44px;padding:0 16px;margin-top:14px;border:1px solid var(--line);border-radius:8px;background:none;color:inherit}
+footer{padding:16px 0 48px;color:var(--soft);font-size:15px}
+@media(max-width:520px){summary{grid-template-columns:minmax(0,1fr) auto}.track{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Side-effect finder</h1>
+  <p>Type a medicine to see which health problems research papers link to it, with the sentence that says so.</p>
+  <form id="search">
+    <input id="medicine" aria-label="Name of a medicine" placeholder="Name of a medicine" maxlength="80" autocomplete="off" required>
+    <button id="go">Search</button>
+  </form>
+  <div class="try">Try <button type="button">famotidine</button><button type="button">lithium</button><button type="button">cisplatin</button></div>
+</header>
+<main>
+  <p id="status" role="status">Results appear here. Each search reads up to 60 papers, so it can take a minute.</p>
+  <div id="results"></div>
+</main>
+<footer>This is a study project, not medical advice. A computer read these papers and makes mistakes. Common problems can be missing, and a problem on this page may not be caused by the medicine. Ask a doctor or pharmacist before you change anything. Papers come from <a href="https://pubmed.ncbi.nlm.nih.gov/">PubMed</a>.</footer>
+<script>
+{
+const $ = id => document.getElementById(id);
+const FIRST = 12;
+
+// Text from papers only ever goes in as text, never as HTML.
+const make = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+const papers = n => n === 1 ? "1 paper" : `${n} papers`;
+
+const quote = one => make("blockquote", {},
+  make("p", {}, ...one.sentence.map(([text, kind]) => kind ? make("mark", {className: kind}, text) : text)),
+  make("a", {href: one.url, target: "_blank", rel: "noopener"}, one.title + (one.year ? ` (${one.year})` : "")));
+
+const row = (problem, count, most) => {
+  const bar = make("i");
+  bar.style.width = `${100 * count / most}%`;
+  const details = make("details", {},
+    make("summary", {}, make("b", {}, problem.name), make("span", {className: "track"}, bar),
+      make("span", {className: "count"}, papers(count))));
+  // The sentences are only built when someone opens the row
+  details.addEventListener("toggle", () => {
+    const blamed = problem.evidence.filter(one => one.blamed), rest = problem.evidence.filter(one => !one.blamed);
+    details.append(...blamed.map(quote));
+    if (blamed.length && rest.length) details.append(make("p", {className: "note"}, "Other papers that mention both:"));
+    details.append(...rest.map(quote));
+  }, {once: true});
+  return details;
+};
+
+const section = (title, note, problems, countOf, quiet) => {
+  if (!problems.length) return [];
+  const most = Math.max(...problems.map(countOf));
+  const list = make("div", {className: quiet ? "quiet" : ""}, ...problems.slice(0, FIRST).map(p => row(p, countOf(p), most)));
+  const parts = [make("h3", {}, title), make("p", {className: "note"}, note), list];
+  if (problems.length > FIRST) {
+    const more = make("button", {className: "more", type: "button"}, `Show ${problems.length - FIRST} more`);
+    more.onclick = () => { list.append(...problems.slice(FIRST).map(p => row(p, countOf(p), most))); more.remove(); };
+    parts.push(more);
+  }
+  return parts;
+};
+
+const show = answer => {
+  const {blamed, mentioned} = answer;
+  if (!answer.papers_read) {
+    $("status").textContent = `No papers about side effects of “${answer.medicine}” were found. Check the spelling, or use the medicine's scientific name instead of the brand, such as ibuprofen for Advil.`;
+    return;
+  }
+  $("status").textContent = `Read ${papers(answer.papers_read)} about ${answer.medicine}. Open a row to see the sentences.`;
+  if (!blamed.length && !mentioned.length) $("status").textContent += " None of them names a health problem next to it.";
+  $("results").append(
+    ...section("Reported as a side effect", "A sentence in these papers says that the medicine led to the problem.", blamed, p => p.blamed_by, false),
+    ...section("Only mentioned together", "These can be anything, also the illness that the medicine treats.", mentioned, p => p.papers, true));
+};
+
+const search = async name => {
+  $("medicine").value = name;
+  $("results").replaceChildren();
+  $("go").disabled = true;
+  $("status").textContent = `Reading papers about ${name}. This can take a minute.`;
+  try {
+    const response = await fetch(`/api/search?medicine=${encodeURIComponent(name)}`);
+    const answer = await response.json();
+    if (response.ok) show(answer); else $("status").textContent = answer.error;
+  } catch {
+    $("status").textContent = "The app is not answering. Check that it is still running in the terminal.";
+  }
+  $("go").disabled = false;
+};
+
+$("search").addEventListener("submit", event => { event.preventDefault(); const name = $("medicine").value.trim(); if (name) search(name); });
+document.querySelectorAll(".try button").forEach(b => b.addEventListener("click", () => { if (!$("go").disabled) search(b.textContent); }));
+}
+</script>
+</body>
+</html>

@@ -12,8 +12,8 @@ from src import (
     BaselineNER,
     BioNEREvaluator,
     BioNERPipeline,
-    NCBIDiseaseDataLoader,
     NERErrorAnalyzer,
+    create_data_loader,
 )
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -25,13 +25,13 @@ def main(config_path, output_dir):
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
 
-    loader = NCBIDiseaseDataLoader()
+    loader = create_data_loader(config)
     data = loader.load_data()
     train, test = data["train"], data["test"]
     sentences = list(test["tokens"])
     true = [[loader.id2label[tag] for tag in tags] for tags in test["ner_tags"]]
 
-    baseline = BaselineNER()
+    baseline = BaselineNER(id2label=loader.id2label)
     baseline.train(list(train["tokens"]), list(train["ner_tags"]))
     predictions = {
         "baseline": baseline.predict(sentences),

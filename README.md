@@ -9,9 +9,58 @@
 Find the diseases in biomedical texts with **BioBERT**, scored on exact matches.
 The project includes a TF-IDF and logistic regression baseline to compare with, an analysis of the errors, and a prediction script that also handles long documents.
 
+The model also drives the **[side-effect finder](#side-effect-finder)**, a web page where you type a medicine and see which health problems research papers link to it.
+
 ---
 
-## Results
+## Side-effect finder
+
+![The page after a search for amiodarone](docs/side_effect_finder.png)
+
+Type a medicine, and the app
+
+1. fetches up to 60 papers about harm done by it from [PubMed](https://pubmed.ncbi.nlm.nih.gov/),
+2. marks every medicine and disease in them with BioBERT,
+3. lists the health problems named in the same sentence as the medicine, each with that sentence and a link to the paper.
+
+Problems that a sentence blames on the medicine come first. The others can be anything, also the illness that the medicine treats.
+
+> This is a study project, not medical advice.
+
+```bash
+pip install -e ".[dev]"
+
+# Once: teach the model to find medicines and diseases
+python scripts/train.py --config configs/side_effects.yaml
+
+# Start the page, then open http://localhost:8000
+python scripts/app.py
+```
+
+### How well it works
+
+Finding the names, on the 5,865 test sentences of BC5CDR, which training never sees (strict entity-level F1):
+
+| Model | Medicines | Diseases | Both |
+|---|---|---|---|
+| TF-IDF + logistic regression (baseline) | 47.1% | 32.5% | 39.9% |
+| BioBERT, 3 epochs, one run | 93.5% | 83.7% | 89.0% |
+| BioBERT in [its paper](https://doi.org/10.1093/bioinformatics/btz682) | 93.5% | 87.2% | |
+
+`python scripts/evaluate.py --config configs/side_effects.yaml` prints the first two rows again.
+
+Deciding whether a sentence blames the medicine is done by simple rules about the words in between, such as "induced" or "treated with".
+On four medicines that were not used to write the rules (famotidine, ibuprofen, metformin and amiodarone), 48 of 50 random sentences under "Reported as a side effect" were right, and about 3 of 30 under "Only mentioned together" were side effects that the rules missed.
+An AI assistant judged these sentences, not a medical expert.
+
+### Limits
+
+- It only knows the name you type. Use the scientific name, such as ibuprofen for Advil.
+- The number of papers shows how often a problem is written about, not how often it happens.
+- A problem and a medicine in different sentences are not linked.
+- Different names for one problem, such as "kidney injury" and "nephrotoxicity", are separate rows.
+
+## Results of the disease model
 
 Measured on the 941 test sentences of NCBI Disease, which training never sees:
 
@@ -78,7 +127,7 @@ Without a trained model, `predict.py` says so and stops.
 biomed-ner-biobert/
 ├── src/                         # Core library
 │   ├── __init__.py              # Public API exports
-│   ├── data_loader.py           # NCBI Disease dataset loader + BIO validation
+│   ├── data_loader.py           # NCBI Disease and BC5CDR loaders + BIO validation
 │   ├── dataset.py               # PyTorch Dataset wrapper
 │   ├── tokenizer_utils.py       # BioBERT tokenizer + label alignment
 │   ├── model_factory.py         # Model creation with config
@@ -86,18 +135,25 @@ biomed-ner-biobert/
 │   ├── evaluator.py             # Token-level + entity-level metrics + viz
 │   ├── inference.py             # Prediction, also for texts over 512 tokens
 │   ├── error_analysis.py        # Structured error categorization
+│   ├── pubmed.py                # Fetches papers about a medicine
+│   ├── side_effects.py          # Links health problems to a medicine
 │   └── baseline_model.py        # TF-IDF + Logistic Regression baseline
+├── web/
+│   └── index.html               # Page of the side-effect finder
 ├── scripts/
+│   ├── app.py                   # Starts the side-effect finder
 │   ├── train.py                 # Training entry point
 │   ├── evaluate.py              # Scores and error analysis on the test set
 │   ├── predict.py               # Find the diseases in a text
 │   ├── preprocess_data.py       # Save the data as JSON files (optional)
 │   └── run_train.sh             # Shell wrapper for training
 ├── configs/
-│   └── base_config.yaml         # Default hyperparameters
+│   ├── base_config.yaml         # The disease model
+│   └── side_effects.yaml        # The medicine and disease model
 ├── tests/
 │   ├── test_alignment.py        # Each label stays on the first piece of its word
 │   ├── test_model_loading.py    # Only a complete, trained model is used
+│   ├── test_side_effects.py     # The side-effect finder, without a model or a network
 │   └── test_pipeline.py         # Train, save, load and predict with a tiny model
 ├── .github/workflows/ci.yml     # CI pipeline
 ├── Dockerfile                   # Container build

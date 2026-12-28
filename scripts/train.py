@@ -9,7 +9,7 @@ from src import (
     BioNERModelFactory,
     BioNERTrainer,
     BioTokenizer,
-    NCBIDiseaseDataLoader,
+    create_data_loader,
     set_reproducibility,
 )
 from src.dataset import create_dataloaders
@@ -27,10 +27,12 @@ def main(config_path, epochs=None):
     set_reproducibility(config['seed'])
 
     # 2. Data Loading & Tokenization
-    data_loader = NCBIDiseaseDataLoader()
+    data_loader = create_data_loader(config)
     raw_dataset = data_loader.load_data()
 
-    tokenizer_utils = BioTokenizer(config['model']['checkpoint'])
+    tokenizer_utils = BioTokenizer(
+        config['model']['checkpoint'], lowercase=config['model'].get('lowercase', True)
+    )
 
     logger.info("Tokenizing and aligning labels...")
     tokenized_datasets = raw_dataset.map(
@@ -46,7 +48,7 @@ def main(config_path, epochs=None):
     )
 
     # 3. Model Initialization
-    factory = BioNERModelFactory(config['model']['checkpoint'])
+    factory = BioNERModelFactory(config['model']['checkpoint'], data_loader.id2label)
     model = factory.create_model()
 
     # 4. Training

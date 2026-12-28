@@ -1,4 +1,5 @@
 import logging
+from typing import Optional
 
 from seqeval.metrics import classification_report as seqeval_report
 from seqeval.metrics import f1_score as seqeval_f1
@@ -13,7 +14,7 @@ class BaselineNER:
     TF-IDF + Logistic Regression baseline for biomedical NER.
     Uses an n-gram context window to simulate local sequence awareness.
     """
-    def __init__(self, context_window: int = 1):
+    def __init__(self, context_window: int = 1, id2label: Optional[dict[int, str]] = None):
         self.context_window = context_window
         # Use character n-grams to handle OOV medical terms partially
         self.vectorizer = TfidfVectorizer(analyzer='word', ngram_range=(1, 3), max_features=50000)
@@ -22,7 +23,7 @@ class BaselineNER:
             max_iter=1000,
             class_weight='balanced' # Crucial: 'O' class dominates heavily
         )
-        self.id2label = {0: "O", 1: "B-Disease", 2: "I-Disease"}
+        self.id2label = id2label or {0: "O", 1: "B-Disease", 2: "I-Disease"}
 
     def _prepare_token_features(
         self, sentences: list[list[str]], labels: list[list[int]] = None
@@ -79,7 +80,9 @@ class BaselineNER:
         y_test_flat = [tag for tags in y_test_seqs for tag in tags]
         y_pred_flat = [tag for tags in y_pred_seqs for tag in tags]
         logger.info("\n=== Baseline: Token-Level Classification Report ===")
-        print(classification_report(y_test_flat, y_pred_flat, labels=["B-Disease", "I-Disease"]))
+        print(classification_report(
+            y_test_flat, y_pred_flat, labels=[tag for tag in self.id2label.values() if tag != "O"]
+        ))
 
         # 2. Entity-Level Evaluation (Seqeval)
         logger.info("\n=== Baseline: Entity-Level Classification Report (Seqeval) ===")

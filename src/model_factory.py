@@ -1,6 +1,7 @@
 """Factory for BioBERT model instantiation and configuration."""
 
 import logging
+from typing import Optional
 
 import torch
 from transformers import BertConfig, BertForTokenClassification
@@ -38,11 +39,15 @@ class BioNERModelFactory:
         factory.print_architecture(model)
     """
 
-    def __init__(self, model_checkpoint: str = "dmis-lab/biobert-base-cased-v1.1"):
+    def __init__(
+        self,
+        model_checkpoint: str = "dmis-lab/biobert-base-cased-v1.1",
+        id2label: Optional[dict[int, str]] = None,
+    ):
         self.model_checkpoint = model_checkpoint
 
-        # NCBI Disease label space
-        self.id2label = {0: "O", 1: "B-Disease", 2: "I-Disease"}
+        # Without other labels, those of NCBI Disease
+        self.id2label = id2label or {0: "O", 1: "B-Disease", 2: "I-Disease"}
         self.label2id = {v: k for k, v in self.id2label.items()}
         self.num_labels = len(self.id2label)
 

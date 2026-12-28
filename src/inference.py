@@ -80,6 +80,15 @@ class BioNERPipeline:
         """
         return self._predict_structured(text)
 
+    def find_entities(self, texts: list[str]) -> list[list[dict[str, Any]]]:
+        """The entities of several texts, which is faster than one text at a time."""
+        found = []
+        for start in range(0, len(texts), BATCH_SIZE):
+            batch = texts[start:start + BATCH_SIZE]
+            for text, words in zip(batch, self._label_words(batch)):
+                found.append(self._entities_of(text, words))
+        return found
+
     def tag_words(self, sentences: list[list[str]]) -> list[list[str]]:
         """Return the BIO tag of every word, for sentences that are already split into words."""
         tags = []
@@ -91,11 +100,14 @@ class BioNERPipeline:
 
     def _predict_structured(self, text: str) -> dict[str, Any]:
         """Internal method: predict and return structured dict."""
-        words = self._label_words([text])[0]
+        return {"text": text, "entities": self._entities_of(text, self._label_words([text])[0])}
+
+    def _entities_of(
+        self, text: str, words: dict[int, tuple[str, int, int]]
+    ) -> list[dict[str, Any]]:
         word_to_label = {i: label for i, (label, _, _) in words.items()}
         word_to_offsets = {i: [start, end] for i, (_, start, end) in words.items()}
-        entities = self._extract_entities(text, word_to_label, word_to_offsets)
-        return {"text": text, "entities": entities}
+        return self._extract_entities(text, word_to_label, word_to_offsets)
 
     def _label_words(
         self, texts: Union[list[str], list[list[str]]]
@@ -154,21 +166,20 @@ class BioNERPipeline:
             tag = word_to_label[word_idx]
             start_char, end_char = word_to_offsets[word_idx]
 
-            if tag.startswith("B-"):
+            entity_type = tag[2:]
+            continues = current_entity and current_entity["entity_type"] == entity_type
+
+            # A name that starts with an I tag counts too, as it does in the F1 score
+            if tag.startswith("B-") or (tag.startswith("I-") and not continues):
                 if current_entity:
                     entities.append(current_entity)
-                entity_type = tag.split("-")[1]
                 current_entity = {
                     "entity_type": entity_type,
                     "start_char": start_char,
                     "end_char": end_char,
                     "text": text[start_char:end_char],
                 }
-            elif (
-                tag.startswith("I-")
-                and current_entity
-                and current_entity["entity_type"] == tag.split("-")[1]
-            ):
+            elif tag.startswith("I-") and current_entity:
                 current_entity["end_char"] = end_char
                 current_entity["text"] = text[current_entity["start_char"]:end_char]
             else:
